@@ -16,8 +16,26 @@ Browse, build, test, and run Slate targets from OpenIDEA's left sidebar.
 4. Choose a preset under **Presets** if needed. Use the tools icon to build
    a target, the play icon to run an executable, or the beaker icon to run a test.
 
-Output appears in the **Run** panel when an OpenIDEA launch configuration is
-available, or in a named terminal for other project layouts.
+Output streams live into the dedicated bottom **Slate Build** panel with
+`SLATE_CONSOLE=1`, full ANSI rendering, and automatic syntax highlighting for
+`tinytest`, `slate`, Ninja, and compiler output, and stays open after a command
+exits. The panel provides **Rerun**, **Stop**, **Wrap**, **Copy**, **Clear**,
+clickable `file:line` source links, and interactive stdin while a target is
+running.
+
+## Run and Debug configurations
+
+- **Automatic toolbar configurations:** Once a project is expanded, OpenIDEA's
+  top Run/Debug dropdown automatically lists per-target **Run** and **Test**
+  configurations (plus project-level **Slate Build** / **Slate Test**) using
+  your active preset and `slate.run.json` arguments, with native child-process
+  attach (`AttachChild`) for long-running executables.
+- **Direct `lldb-dap` debugging (breakpoints at `main()` and fast tests):**
+  Click **Export Debug Configs (.openidea/run.toml)** in the Slate sidebar
+  toolbar (or run **Slate: Export Debug Configs (.openidea/run.toml)** from the
+  command palette) and save the generated `run.toml` into
+  `<workspace>/.openidea/run.toml`. Each target gets a `kind = "native"`
+  `lldb-dap` configuration paired with a `before-launch` `slate build` step.
 
 Requires OpenIDEA 0.1.46 or later with plugin API 1.9 and Slate 0.1.14 or later.
 
@@ -43,15 +61,18 @@ reads the project's `.env` and resolves toolchains as it does on the command
 line. Run-panel launches enable Slate's ANSI status colors and honor
 `NO_COLOR`.
 
-## Run targets with arguments
+## Run and test targets with arguments
 
 Place `slate.run.json` beside the project's `slate.json` and map target names
-to argument arrays. For a target named `my_tool`, each array entry is one
-process argument.
+to argument arrays. Arguments apply when running an executable or running a
+single test target (for example, `["--color"]` to force ANSI colors in
+`tinytest` over OpenIDEA's piped Run panel). Each array entry is one process
+argument.
 
 ```json
 {
-  "my_tool": ["--input", "file with spaces.txt"]
+  "my_tool": ["--input", "file with spaces.txt"],
+  "my_test": ["--color"]
 }
 ```
 
@@ -81,8 +102,10 @@ openidea-plugin build
 The SDK is pinned to OpenIDEA v0.1.46. The same WebAssembly component is used
 on Windows, Linux, and macOS.
 
-To check the HTML tree in a browser, install Python Playwright and run
-`python tests/tree_ui.py`. It checks light, dark, high contrast, narrow layouts,
-inline actions, and keyboard focus. Screenshots are saved under `.dev/tree-ui`.
+To check the HTML views in a browser, install Python Playwright and run
+`python tests/tree_ui.py` and `python tests/console_ui.py`. They check light,
+dark, high contrast, narrow layouts, inline actions, keyboard focus, and ANSI /
+ConPTY console rendering. Screenshots are saved under `.dev/tree-ui` and
+`.dev/console-ui`.
 
 See [third-party notices](NOTICE.md) for the bundled Codicons.

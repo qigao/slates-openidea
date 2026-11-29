@@ -9,7 +9,7 @@ categories = ["tools"]
 icon = "slate.svg"
 engines.openidea = "^1.9"
 wasm = "dist/plugin.wasm"
-activation = ["on-view:slate", "on-command:*"]
+activation = ["on-view:slate", "on-view:console", "on-command:*"]
 
 [capabilities]
 required = ["project.read", "storage", "process:slate"]
@@ -19,6 +19,13 @@ id = "slate"
 title = "Slate"
 icon = "slate.svg"
 location = "left"
+
+[[contributes.views]]
+id = "console"
+title = "Slate Build"
+icon = "slate.svg"
+location = "bottom"
+web = "web/console.html"
 
 [[contributes.runDetectors]]
 id = "slate-cli"
@@ -52,4 +59,9 @@ category = "Slate"
 [[contributes.commands]]
 id = "test"
 title = "Slate: Test"
+category = "Slate"
+
+[[contributes.commands]]
+id = "export-debug"
+title = "Slate: Export Debug Configs (.openidea/run.toml)"
 category = "Slate"

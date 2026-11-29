@@ -3,6 +3,7 @@ use openidea_plugin::{ProcessOutput, mock::MockHost};
 
 const GRAPH: &str = r#"{
   "preset": "debug", "platform": "windows-x64", "compiler": "msvc",
+  "buildDirectory": "/project/app/out/debug/windows-x64/msvc",
   "targets": [
     {"name": "hello", "folder": "examples/hello", "kind": "executable", "runnable": true, "test": false,
      "sources": ["/project/app/examples/hello/src/main.c"], "headers": ["/project/app/examples/hello/include/hello.h"]},
@@ -13,6 +14,12 @@ const GRAPH: &str = r#"{
 
 fn configured_host() -> MockHost {
     let host = MockHost::install().with_capabilities(&["project.read", "storage", "process:slate"]);
+    host.on_process(PROGRAM, |_, _| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            ..Default::default()
+        })
+    });
     host.set_run_configurations(
         Slate::default()
             .launch_configurations("/project")
@@ -48,8 +55,34 @@ fn send(slate: &mut Slate, ctx: &Invocation, message: serde_json::Value) {
 
 fn visible_rows(host: &MockHost) -> Vec<serde_json::Value> {
     let messages = host.view_messages();
-    let message: serde_json::Value = serde_json::from_str(&messages.last().unwrap().1).unwrap();
+    let (_, text) = messages.iter().rev().find(|(view, _)| view == VIEW).unwrap();
+    let message: serde_json::Value = serde_json::from_str(text).unwrap();
     message["rows"].as_array().unwrap().clone()
+}
+
+fn console_messages(host: &MockHost) -> Vec<serde_json::Value> {
+    host.view_messages()
+        .into_iter()
+        .filter(|(view, _)| view == CONSOLE_VIEW)
+        .map(|(_, text)| serde_json::from_str(&text).unwrap())
+        .collect()
+}
+
+fn console_launches(host: &MockHost) -> Vec<serde_json::Value> {
+    console_messages(host)
+        .into_iter()
+        .filter(|m| m["op"] == "start")
+        .map(|m| m["run"].clone())
+        .collect()
+}
+
+fn launch_args(run: &serde_json::Value) -> Vec<String> {
+    run["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
 }
 
 #[test]
@@ -107,7 +140,7 @@ fn nests_projects_under_directories_and_keeps_root_targets_separate() {
     assert!(
         view.toolbar
             .iter()
-            .filter(|button| button.id != "refresh")
+            .filter(|button| !matches!(button.id.as_str(), "refresh" | "export-debug"))
             .all(|button| !button.enabled)
     );
 
@@ -128,8 +161,8 @@ fn nests_projects_under_directories_and_keeps_root_targets_separate() {
     assert_eq!(demo["parent"], examples_key);
     slate.run_command("build", &ctx, Some(&demo_key)).unwrap();
     assert_eq!(
-        host.configuration_runs().last().unwrap().2,
-        ["--root", "/project/apps/client/examples/demo"]
+        launch_args(console_launches(&host).last().unwrap()),
+        ["build", "--root", "/project/apps/client/examples/demo"]
     );
 
     slate
@@ -228,10 +261,10 @@ fn shares_library_manifests_and_runs_nested_projects_with_arguments() {
     slate
         .run_command("run", &ctx, Some(&key("run", "apps/health-check", "hello")))
         .unwrap();
-    let terminals = host.terminals();
-    assert!(host.configuration_runs().is_empty());
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 2);
     assert_eq!(
-        terminals[0].args,
+        launch_args(&launches[0]),
         [
             "run",
             "--root",
@@ -246,7 +279,7 @@ fn shares_library_manifests_and_runs_nested_projects_with_arguments() {
         ]
     );
     assert_eq!(
-        terminals[1].args,
+        launch_args(&launches[1]),
         [
             "run",
             "--root",
@@ -359,13 +392,14 @@ fn groups_targets_keeps_project_presets_and_opens_source_files() {
             "action": "launch", "command": "run", "key": key("run", "app", "hello")
         }),
     );
-    let runs = host.configuration_runs();
-    assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].1, Action::Run.run_configuration());
-    assert!(!runs[0].3);
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0]["action"], "run");
+    assert_eq!(launches[0]["program"], PROGRAM);
     assert_eq!(
-        runs[0].2,
+        launch_args(&launches[0]),
         [
+            "run",
             "--root",
             "/project/app",
             "--preset",
@@ -400,33 +434,34 @@ fn groups_targets_keeps_project_presets_and_opens_source_files() {
             "action": "launch", "command": "build", "key": key("run", "app", "hello")
         }),
     );
-    let runs = host.configuration_runs();
-    assert_eq!(runs.len(), 5);
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 5);
     for (run, action, args) in [
         (
-            &runs[1],
+            &launches[1],
             Action::Build,
             ["--target", "suite", "--tests"].as_slice(),
         ),
-        (&runs[2], Action::Test, ["--target", "suite"].as_slice()),
+        (&launches[2], Action::Test, ["--target", "suite"].as_slice()),
         (
-            &runs[3],
+            &launches[3],
             Action::Generate,
             ["--target", "hello", "--tests"].as_slice(),
         ),
         (
-            &runs[4],
+            &launches[4],
             Action::Build,
             ["--target", "hello", "--tests"].as_slice(),
         ),
     ] {
-        assert_eq!(run.1, action.run_configuration());
+        assert_eq!(run["action"], action.id());
+        assert_eq!(run["program"], PROGRAM);
+        let actual = launch_args(run);
         assert_eq!(
-            &run.2[..4],
-            ["--root", "/project/app", "--preset", "release"]
+            &actual[..5],
+            [action.id(), "--root", "/project/app", "--preset", "release"]
         );
-        assert_eq!(&run.2[4..], args);
-        assert!(!run.3);
+        assert_eq!(&actual[5..], args);
     }
     assert!(host.terminals().is_empty());
 }
@@ -465,9 +500,10 @@ fn graph_without_test_dependencies_remains_browsable() {
     slate
         .run_command("build", &ctx, Some(&key("run", "app", "hello")))
         .unwrap();
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 1);
     assert!(
-        !host.configuration_runs()[0]
-            .2
+        !launch_args(&launches[0])
             .iter()
             .any(|arg| arg == "--tests")
     );
@@ -475,31 +511,286 @@ fn graph_without_test_dependencies_remains_browsable() {
 
 #[test]
 fn enables_slate_ansi_without_replacing_color_preferences() {
+    let _host = MockHost::install();
     let configs = Slate::default().launch_configurations("/project");
     assert_eq!(configs.len(), Action::ALL.len());
     for (launch, action) in configs.iter().zip(Action::ALL) {
         assert_eq!(launch.config.id, action.run_configuration());
         assert_eq!(launch.config.args, [action.id()]);
         assert_eq!(launch.env, [("SLATE_CONSOLE".into(), "1".into())]);
+        let expected_debugger = matches!(action, Action::Run | Action::Test).then(|| {
+            Debugger::AttachChild {
+                kind: "native".into(),
+                command_contains: None,
+            }
+        });
+        assert_eq!(launch.debugger, expected_debugger);
     }
 }
 
 #[test]
-fn launches_with_the_same_arguments_during_run_configuration_refresh() {
+fn passes_run_arguments_to_test_targets() {
     let host = workspace();
-    host.set_run_configurations(vec![PluginRunConfiguration {
-        id: CLI_CONFIGURATION.into(),
-        program: PROGRAM.into(),
-        ..Default::default()
-    }]);
+    host.add_file("app/slate.run.json", r#"{"suite":["--color"]}"#);
+    host.on_process(PROGRAM, |_, _| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: GRAPH.into(),
+            ..Default::default()
+        })
+    });
     let ctx = host.invocation();
-    Slate::default()
-        .run_command("build", &ctx, Some(&key("project", "app", "")))
+    let mut slate = Slate::default();
+    slate.render(VIEW, None, &ctx).unwrap();
+    slate
+        .handle(VIEW, ViewEvent::Expand(key("project", "app", "")), &ctx)
         .unwrap();
-    let runs = host.configuration_runs();
-    assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].1, CLI_CONFIGURATION);
-    assert_eq!(runs[0].2, ["build", "--root", "/project/app"]);
+    send(
+        &mut slate,
+        &ctx,
+        serde_json::json!({
+            "action": "launch", "command": "test", "key": key("test", "app", "suite")
+        }),
+    );
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0]["action"], "test");
+    assert_eq!(launches[0]["program"], PROGRAM);
+    assert_eq!(
+        launch_args(&launches[0]),
+        [
+            "test",
+            "--root",
+            "/project/app",
+            "--target",
+            "suite",
+            "--",
+            "--color"
+        ]
+    );
+}
+
+#[test]
+fn restores_expanded_tree_and_launches_targets_after_idle_reclaim() {
+    let host = workspace();
+    host.on_process(PROGRAM, |_, _| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: GRAPH.into(),
+            ..Default::default()
+        })
+    });
+    let ctx = host.invocation();
+    let project_key = key("project", "app", "");
+    let targets_key = key("targets", "app", "");
+    let target_key = key("run", "app", "hello");
+    let mut slate = Slate::default();
+    slate.render(VIEW, None, &ctx).unwrap();
+    send(&mut slate, &ctx, serde_json::json!({"action": "ready"}));
+    slate
+        .handle(VIEW, ViewEvent::Expand(project_key.clone()), &ctx)
+        .unwrap();
+    for label in ["Targets", "examples", "hello"] {
+        let rows = visible_rows(&host);
+        let item = rows
+            .iter()
+            .find(|item| item["label"] == label && item["expanded"] == false)
+            .unwrap();
+        send(
+            &mut slate,
+            &ctx,
+            serde_json::json!({"action": "toggle", "key": item["key"], "expanded": true}),
+        );
+    }
+    send(
+        &mut slate,
+        &ctx,
+        serde_json::json!({"action": "select", "key": target_key}),
+    );
+
+    // Simulate idle reclaim: brand-new plugin instance receives Select without render() first.
+    let mut reclaimed = Slate::default();
+    send(
+        &mut reclaimed,
+        &ctx,
+        serde_json::json!({"action": "select", "key": target_key}),
+    );
+    let rows = visible_rows(&host);
+    assert!(rows.iter().any(|row| row["key"] == project_key && row["expanded"] == true));
+    assert!(rows.iter().any(|row| row["key"] == targets_key && row["expanded"] == true));
+    assert!(rows.iter().any(|row| row["key"] == target_key));
+
+    // Simulate reopening the view after idle reclaim (Ready message).
+    let mut reopened = Slate::default();
+    reopened.render(VIEW, None, &ctx).unwrap();
+    send(&mut reopened, &ctx, serde_json::json!({"action": "ready"}));
+    let rows = visible_rows(&host);
+    assert!(rows.iter().any(|row| row["key"] == target_key));
+
+    // Simulate clicking inline Run on a visible target right after idle reclaim.
+    let mut launch_after_reclaim = Slate::default();
+    send(
+        &mut launch_after_reclaim,
+        &ctx,
+        serde_json::json!({"action": "launch", "command": "run", "key": target_key}),
+    );
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0]["action"], "run");
+    assert_eq!(
+        launch_args(&launches[0]),
+        ["run", "--root", "/project/app", "--target", "hello", "--tests"]
+    );
+
+    // Simulate clicking Refresh right after idle reclaim: expanded branches stay open.
+    let mut refreshed = Slate::default();
+    refreshed
+        .handle(VIEW, ViewEvent::Button("refresh".into()), &ctx)
+        .unwrap();
+    let rows = visible_rows(&host);
+    assert!(rows.iter().any(|row| row["key"] == target_key));
+}
+
+#[test]
+fn console_panel_streams_piped_output_supports_rerun_and_opens_locations() {
+    let host = workspace();
+    host.add_file("app/src/main.c", "int main(void) { return 0; }\n");
+    let ctx = host.invocation();
+    let mut slate = Slate::default();
+
+    // Ready before any launch sends idle state.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "ready"}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    let messages = console_messages(&host);
+    assert_eq!(messages.last().unwrap()["op"], "idle");
+
+    // Launching spawns a piped child and posts start immediately.
+    slate
+        .run_command("test", &ctx, Some(&key("project", "app", "")))
+        .unwrap();
+    let first_id = console_launches(&host)[0]["id"].as_u64().unwrap();
+
+    // If the console mounts after launch, Ready replays start while the child is active.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "ready"}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    assert_eq!(console_launches(&host).len(), 2);
+
+    // Polling streams piped stdout from the running child.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "poll", "id": first_id}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    let chunk = console_messages(&host).pop().unwrap();
+    assert_eq!(chunk["op"], "chunk");
+    assert_eq!(chunk["id"], first_id);
+    assert_eq!(chunk["stdout"], "started: slate\n");
+    assert!(chunk["status"].is_null());
+
+    // Interactive stdin writes to the running child and subsequent poll reads output.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(
+                serde_json::json!({"action": "input", "id": first_id, "data": "hello\n"})
+                    .to_string(),
+            ),
+            &ctx,
+        )
+        .unwrap();
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "poll", "id": first_id}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    let chunk = console_messages(&host).pop().unwrap();
+    assert_eq!(chunk["stdout"], "echo: hello\n");
+
+    // Stop terminates the active run and clears running_console.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "stop", "id": first_id}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    assert_eq!(console_messages(&host).last().unwrap()["op"], "stopped");
+
+    // A subsequent Ready sends state instead of re-running.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "ready"}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    let messages = console_messages(&host);
+    assert_eq!(messages.last().unwrap()["op"], "state");
+    assert_eq!(messages.last().unwrap()["run"]["id"], first_id);
+
+    // Rerun starts a fresh run with an incremented id and same args.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(serde_json::json!({"action": "rerun"}).to_string()),
+            &ctx,
+        )
+        .unwrap();
+    let second_run = console_launches(&host).pop().unwrap();
+    let second_id = second_run["id"].as_u64().unwrap();
+    assert!(second_id > first_id);
+    assert_eq!(launch_args(&second_run), ["test", "--root", "/project/app"]);
+
+    // Clicking file:line:column in console opens valid workspace files (1-based -> 0-based)
+    // and ignores paths outside the workspace.
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(
+                serde_json::json!({"action": "open", "path": "app/src/main.c", "line": 12, "column": 4})
+                    .to_string(),
+            ),
+            &ctx,
+        )
+        .unwrap();
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(
+                serde_json::json!({"action": "open", "path": "/project/app/src/main.c", "line": 3, "column": 1})
+                    .to_string(),
+            ),
+            &ctx,
+        )
+        .unwrap();
+    slate
+        .handle(
+            CONSOLE_VIEW,
+            ViewEvent::Message(
+                serde_json::json!({"action": "open", "path": "/outside/secret.c", "line": 1, "column": 1})
+                    .to_string(),
+            ),
+            &ctx,
+        )
+        .unwrap();
+    let opened = host.opened_locations();
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[0], ("/project/app/src/main.c".into(), 11, 3));
+    assert_eq!(opened[1], ("/project/app/src/main.c".into(), 2, 0));
 }
 
 #[test]
@@ -523,10 +814,16 @@ fn loads_the_workspace_root_manifest_and_restores_its_saved_preset() {
 
 fn check_preset_reopen(host: &MockHost, path: &str, root: &'static str) {
     host.on_process(PROGRAM, move |args, _| {
-        assert_eq!(args[..3], ["graph", "--root", root]);
+        if args.first().map(String::as_str) == Some("graph") {
+            assert_eq!(args[..3], ["graph", "--root", root]);
+            return Ok(ProcessOutput {
+                status: Some(0),
+                stdout: GRAPH.into(),
+                ..Default::default()
+            });
+        }
         Ok(ProcessOutput {
             status: Some(0),
-            stdout: GRAPH.into(),
             ..Default::default()
         })
     });
@@ -548,6 +845,9 @@ fn check_preset_reopen(host: &MockHost, path: &str, root: &'static str) {
             ViewEvent::Activate(key("preset", path, "release")),
             &ctx,
         )
+        .unwrap();
+    slate
+        .handle(VIEW, ViewEvent::Collapse(project.clone()), &ctx)
         .unwrap();
     let graph_reads = host.process_runs().len();
     assert_eq!(graph_reads, 2);
@@ -573,14 +873,22 @@ fn check_preset_reopen(host: &MockHost, path: &str, root: &'static str) {
         .run_command("build", &ctx, Some(&project))
         .unwrap();
 
-    let runs = host.configuration_runs();
-    assert_eq!(runs.len(), 4);
+    let launches = console_launches(host);
+    assert_eq!(launches.len(), 4);
     let actions = [Action::Build, Action::Generate, Action::Test, Action::Build];
-    for (run, action) in runs.iter().zip(actions) {
-        assert_eq!(run.1, action.run_configuration());
-        assert_eq!(run.2, ["--root", root, "--preset", "release"]);
+    for (run, action) in launches.iter().zip(actions) {
+        assert_eq!(run["action"], action.id());
+        assert_eq!(
+            launch_args(run),
+            [action.id(), "--root", root, "--preset", "release"]
+        );
     }
-    assert_eq!(host.process_runs().len(), graph_reads);
+    let graph_calls = host
+        .process_runs()
+        .iter()
+        .filter(|run| run.args.first().map(String::as_str) == Some("graph"))
+        .count();
+    assert_eq!(graph_calls, graph_reads);
 }
 
 #[test]
@@ -598,7 +906,142 @@ fn validates_saved_presets_against_each_projects_manifest() {
             .run_command("build", &ctx, Some(&key("project", path, "")))
             .unwrap();
     }
-    let runs = host.configuration_runs();
-    assert_eq!(runs[0].2, ["--root", "/project/app", "--preset", "release"]);
-    assert_eq!(runs[1].2, ["--root", "/project/other"]);
+    let launches = console_launches(&host);
+    assert_eq!(
+        launch_args(&launches[0]),
+        ["build", "--root", "/project/app", "--preset", "release"]
+    );
+    assert_eq!(
+        launch_args(&launches[1]),
+        ["build", "--root", "/project/other"]
+    );
+}
+
+#[test]
+fn generates_per_target_launch_configurations_and_restores_from_cache() {
+    let host = workspace();
+    host.add_file("app/slate.run.json", r#"{"hello":["--port","8080"],"suite":["--color"]}"#);
+    host.on_process(PROGRAM, |_, _| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: GRAPH.into(),
+            ..Default::default()
+        })
+    });
+    let ctx = host.invocation();
+    let mut slate = Slate::default();
+    slate.render(VIEW, None, &ctx).unwrap();
+    slate
+        .handle(VIEW, ViewEvent::Expand(key("project", "app", "")), &ctx)
+        .unwrap();
+
+    // Fresh plugin instance (e.g. after idle reclaim) reads cached targets without re-running slate graph.
+    let before_graph = host.process_runs().len();
+    let configs = Slate::default().launch_configurations("/project");
+    assert_eq!(host.process_runs().len(), before_graph);
+
+    let run_hello = configs
+        .iter()
+        .find(|c| c.config.name == "Run hello")
+        .expect("Run hello config");
+    assert_eq!(
+        run_hello.config.args,
+        [
+            "run",
+            "--root",
+            "/project/app",
+            "--target",
+            "hello",
+            "--tests",
+            "--",
+            "--port",
+            "8080"
+        ]
+    );
+    assert_eq!(
+        run_hello.debugger,
+        Some(Debugger::AttachChild {
+            kind: "native".into(),
+            command_contains: Some("hello".into()),
+        })
+    );
+
+    let test_suite = configs
+        .iter()
+        .find(|c| c.config.name == "Test suite")
+        .expect("Test suite config");
+    assert!(test_suite.config.test);
+    assert_eq!(
+        test_suite.config.args,
+        [
+            "test",
+            "--root",
+            "/project/app",
+            "--target",
+            "suite",
+            "--",
+            "--color"
+        ]
+    );
+    assert_eq!(
+        test_suite.debugger,
+        Some(Debugger::AttachChild {
+            kind: "native".into(),
+            command_contains: Some("suite".into()),
+        })
+    );
+
+    // Every generated config id obeys OpenIDEA validate_item_id: [a-z0-9][a-z0-9._-]* <= 64 chars.
+    let mut ids = BTreeSet::new();
+    for item in &configs {
+        let id = &item.config.id;
+        assert!(!id.is_empty() && id.len() <= 64, "invalid len: {id}");
+        assert!(
+            id.chars().next().unwrap().is_ascii_lowercase()
+                || id.chars().next().unwrap().is_ascii_digit(),
+            "invalid first char: {id}"
+        );
+        assert!(
+            id.chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.')),
+            "invalid chars: {id}"
+        );
+        assert!(ids.insert(id.clone()), "duplicate id: {id}");
+    }
+}
+
+#[test]
+fn exports_direct_lldb_dap_run_toml_for_executables_and_tests() {
+    let host = workspace();
+    host.add_file("app/slate.run.json", r#"{"hello":["--verbose"]}"#);
+    host.on_process(PROGRAM, |_, _| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: GRAPH.into(),
+            ..Default::default()
+        })
+    });
+    let ctx = host.invocation();
+    let mut slate = Slate::default();
+    let toml = slate
+        .run_command("export-debug", &ctx, None)
+        .unwrap()
+        .expect("run.toml content");
+
+    assert!(toml.contains("kind = \"native\""));
+    assert!(toml.contains("debug-adapter = \"lldb-dap\""));
+    assert!(toml.contains("command = \"/project/app/out/debug/windows-x64/msvc/bin/hello.exe\""));
+    assert!(toml.contains("command = \"/project/app/out/debug/windows-x64/msvc/bin/suite.exe\""));
+    assert!(toml.contains("args = [\"--verbose\"]"));
+    assert!(toml.contains("args = [\"--color\"]"));
+    assert!(toml.contains("is-test = true"));
+    assert!(toml.contains("before-launch = [{ kind = \"run\", target = \"slate-build-app-hello\" }]"));
+    assert!(toml.contains("before-launch = [{ kind = \"run\", target = \"slate-build-app-suite\" }]"));
+
+    let exported = console_messages(&host)
+        .into_iter()
+        .find(|m| m["op"] == "export_run_toml")
+        .expect("export_run_toml message");
+    assert_eq!(exported["count"], 4);
+    assert_eq!(exported["path"], "/project/.openidea/run.toml");
 }

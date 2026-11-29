@@ -25,6 +25,9 @@ window.openidea = {
 rows = [
     dict(key="root", parent=None, label="rime", kind="project", icon="folder", expandable=True,
          expanded=True, detail="workspace · windows-x64 · msvc"),
+    dict(key="presets", parent="root", label="Presets", kind="presets", icon="list-selection", expandable=True, expanded=True),
+    dict(key="active-preset", parent="presets", label="workspace", kind="preset", icon="check", expandable=False, expanded=False, detail="Active"),
+    dict(key="status", parent="root", label="Slate graph", kind="status", icon="error", expandable=False, expanded=False, detail="Tests unavailable"),
     dict(key="apps", parent="root", label="apps", kind="directory", icon="folder", expandable=True, expanded=True),
     dict(key="nested", parent="apps", label="handwriting", kind="project", icon="folder", expandable=True,
          expanded=False, detail="release-msvc · windows-x64 · msvc"),
@@ -37,11 +40,22 @@ rows = [
     dict(key="malformed", parent="folder", label="<img src=x onerror=alert(1)>", kind="target", icon="package", expandable=False, expanded=False),
 ]
 snapshot = dict(workspace=WORKSPACE, rows=rows, selected="library")
+# Real OpenIDEA Islands tokens (from OpenIDEA src/styles/tokens.css + frame.ts).
 themes = {
-    "dark": {"bg": "#1f1f1f", "fg": "#cccccc", "fg-strong": "#ffffff", "fg-muted": "#a1a1a1",
-             "bg-hover": "#2a2d2e", "bg-selected": "#37373d", "focus-ring": "#6ba5e7"},
-    "light": {"bg": "#f8f8f8", "fg": "#333333", "fg-strong": "#1f1f1f", "fg-muted": "#616161",
-              "bg-hover": "#e8e8e8", "bg-selected": "#e4e6f1", "focus-ring": "#005fb8"},
+    "dark": {
+        "bg": "rgb(25, 26, 28)", "fg": "rgb(209, 211, 217)", "fg-strong": "rgb(223, 225, 229)",
+        "fg-muted": "rgb(140, 143, 149)", "bg-hover": "rgb(46, 47, 48)", "bg-selected": "rgb(42, 67, 113)",
+        "focus-ring": "rgb(56, 113, 225)", "accent": "rgb(56, 113, 225)", "success": "rgb(109, 176, 131)",
+        "danger": "rgb(245, 126, 132)", "warning": "rgb(213, 150, 55)", "info": "rgb(84, 138, 247)",
+        "border": "rgb(38, 40, 44)",
+    },
+    "light": {
+        "bg": "rgb(255, 255, 255)", "fg": "rgb(0, 0, 0)", "fg-strong": "rgb(0, 0, 0)",
+        "fg-muted": "rgb(108, 112, 126)", "bg-hover": "rgb(237, 237, 237)", "bg-selected": "rgb(208, 223, 254)",
+        "focus-ring": "rgb(56, 113, 225)", "accent": "rgb(56, 113, 225)", "success": "rgb(51, 133, 85)",
+        "danger": "rgb(197, 78, 88)", "warning": "rgb(165, 105, 6)", "info": "rgb(56, 113, 225)",
+        "border": "rgb(233, 234, 238)",
+    },
 }
 
 
@@ -104,8 +118,13 @@ with sync_playwright() as playwright:
           document.documentElement.style.colorScheme = name;
           for (const [key, value] of Object.entries(variables))
             document.documentElement.style.setProperty('--openidea-' + key, value);
-          document.body.style.background = 'var(--openidea-bg)';
         }""", dict(name=name, variables=variables))
+        assert page.evaluate("getComputedStyle(document.body).backgroundColor") == variables["bg"]
+        assert page.locator('[data-icon="check"]').evaluate("e => getComputedStyle(e).color") == variables["success"]
+        assert page.locator('[data-icon="error"]').evaluate("e => getComputedStyle(e).color") == variables["danger"]
+        assert page.locator('[data-icon="beaker"]').first.evaluate("e => getComputedStyle(e).color") == variables["info"]
+        assert page.locator('[data-icon="file-code"]').evaluate("e => getComputedStyle(e).color") == variables["accent"]
+        assert page.locator('[data-icon="play"]').evaluate("e => getComputedStyle(e).color") == variables["success"]
         for width in (420, 320, 240):
             page.set_viewport_size(dict(width=width, height=430))
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

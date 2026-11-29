@@ -1,0 +1,1419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Slate Build</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --ansi-black: #1e1f22;
+    --ansi-red: var(--openidea-danger, #f57e84);
+    --ansi-green: var(--openidea-success, #6db083);
+    --ansi-yellow: #d9a54c;
+    --ansi-blue: var(--openidea-info, #548af7);
+    --ansi-magenta: #c084fc;
+    --ansi-cyan: #56b6c2;
+    --ansi-white: #d1d3d9;
+    --ansi-bright-black: #7a7e85;
+    --ansi-bright-red: #ff8c91;
+    --ansi-bright-green: #7fd49a;
+    --ansi-bright-yellow: #f0c674;
+    --ansi-bright-blue: #7aa8ff;
+    --ansi-bright-magenta: #d6a4ff;
+    --ansi-bright-cyan: #72d0dc;
+    --ansi-bright-white: #f2f4f8;
+  }
+  :root[data-theme="light"] {
+    --ansi-black: #1f2328;
+    --ansi-red: var(--openidea-danger, #c54e58);
+    --ansi-green: var(--openidea-success, #2a7b4a);
+    --ansi-yellow: #9a6700;
+    --ansi-blue: var(--openidea-info, #2f5eb9);
+    --ansi-magenta: #8250df;
+    --ansi-cyan: #0b7285;
+    --ansi-white: #57606a;
+    --ansi-bright-black: #6c707e;
+    --ansi-bright-red: #cf222e;
+    --ansi-bright-green: #1a7f37;
+    --ansi-bright-yellow: #b07800;
+    --ansi-bright-blue: #0969da;
+    --ansi-bright-magenta: #a475f9;
+    --ansi-bright-cyan: #0e7490;
+    --ansi-bright-white: #24292f;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--openidea-bg);
+    color: var(--openidea-fg);
+    font-family: var(--openidea-font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+    font-size: var(--openidea-font-size, 13px);
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* OpenIDEA Run Panel horizontal action toolbar (Run.module.css: topToolbarSession) */
+  .toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 30px;
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--openidea-border);
+    background: var(--openidea-bg);
+    user-select: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .toolbar::-webkit-scrollbar { display: none; }
+  .group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+  .sep {
+    flex: 0 0 auto;
+    width: 1px;
+    height: 14px;
+    margin: 0 4px;
+    background: var(--openidea-border);
+  }
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--openidea-fg-muted);
+    cursor: pointer;
+    transition: background-color 110ms ease, color 110ms ease;
+  }
+  .icon-btn svg { width: 15px; height: 15px; flex: 0 0 auto; }
+  .icon-btn:hover:not(:disabled) {
+    background: var(--openidea-bg-hover);
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+  }
+  .icon-btn:active:not(:disabled) {
+    background: color-mix(in srgb, var(--openidea-fg) 14%, transparent);
+  }
+  .icon-btn:disabled {
+    opacity: 0.36;
+    cursor: default;
+  }
+  .icon-btn:focus-visible, .text-btn:focus-visible, .stdin input:focus-visible, .find-input:focus-visible, .loc:focus-visible {
+    outline: 2px solid var(--openidea-focus-ring, var(--openidea-accent));
+    outline-offset: -1px;
+  }
+  .icon-btn[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--openidea-accent) 18%, transparent);
+    color: var(--openidea-link, var(--openidea-accent));
+  }
+  .icon-btn[aria-pressed="true"]:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--openidea-accent) 26%, transparent);
+  }
+  .icon-btn.rerun:not(:disabled) { color: var(--openidea-success); }
+  .icon-btn.stop:not(:disabled) { color: var(--openidea-danger); }
+
+  .session-meta {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding-left: 8px;
+    font-size: 12px;
+  }
+  .status-icon {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    color: var(--openidea-fg-muted);
+  }
+  .status-icon svg { width: 14px; height: 14px; }
+  .status-icon[data-state="running"] { color: var(--openidea-success); }
+  .status-icon[data-state="ok"] { color: var(--openidea-success); }
+  .status-icon[data-state="fail"] { color: var(--openidea-danger); }
+  .status-icon[data-state="running"] svg { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .status-icon[data-state="running"] svg { animation: none; }
+  }
+  .title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+    font-weight: 500;
+  }
+  .status-text {
+    flex: 0 0 auto;
+    color: var(--openidea-fg-muted);
+    font-size: 11px;
+  }
+  .status-text[data-state="ok"] { color: var(--openidea-success); }
+  .status-text[data-state="fail"] { color: var(--openidea-danger); }
+  .status-text[data-state="running"] { color: var(--openidea-info, var(--openidea-accent)); }
+  .elapsed {
+    flex: 0 0 auto;
+    color: var(--openidea-fg-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* OpenIDEA ConsoleFindBar (Ctrl+F) */
+  .find-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--openidea-border);
+    background: var(--openidea-bg);
+  }
+  .find-bar[hidden] { display: none; }
+  .find-input {
+    flex: 0 1 280px;
+    min-width: 120px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--openidea-border);
+    border-radius: 4px;
+    background: var(--openidea-bg-input, var(--openidea-bg));
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+    font: inherit;
+    font-size: 12px;
+  }
+  .find-count {
+    min-width: 52px;
+    padding: 0 4px;
+    font-family: var(--openidea-font-mono, ui-monospace, Consolas, monospace);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--openidea-fg-muted);
+    white-space: nowrap;
+  }
+  .find-count.none { color: var(--openidea-danger); }
+  .find-spacer { flex: 1 1 auto; }
+
+  /* OpenIDEA TestStatusBar (Run.module.css: testStatusBar) */
+  .test-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 26px;
+    padding: 2px 12px;
+    border-bottom: 1px solid var(--openidea-border);
+    background: var(--openidea-bg);
+    font-size: 12px;
+    color: var(--openidea-fg-muted);
+  }
+  .test-bar[hidden] { display: none; }
+  .test-bar .passed { color: var(--openidea-success); font-weight: 500; }
+  .test-bar .failed { color: var(--openidea-danger); font-weight: 500; }
+  .test-bar .duration {
+    margin-left: auto;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--openidea-fg-muted);
+  }
+
+  /* Export .openidea/run.toml banner */
+  .export-bar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border-bottom: 1px solid var(--openidea-border);
+    background: color-mix(in srgb, var(--openidea-accent) 10%, var(--openidea-bg));
+    font-size: 12px;
+  }
+  .export-bar[hidden] { display: none; }
+  .export-bar .msg {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .text-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 24px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--openidea-fg);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .text-btn:hover:not(:disabled) { background: var(--openidea-bg-hover); }
+  .text-btn.primary {
+    background: var(--openidea-accent);
+    color: #ffffff;
+    font-weight: 500;
+  }
+  .text-btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+
+  /* OpenIDEA Run Console area (Run.module.css: console, line, link, stderr, system) */
+  .console {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px 0 8px;
+    background: var(--openidea-bg);
+    font-family: var(--openidea-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: var(--openidea-font-size, 13px);
+    line-height: 1.5;
+    tab-size: 4;
+    white-space: pre;
+    -webkit-user-select: text;
+    user-select: text;
+    outline: none;
+  }
+  .console.wrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .console::-webkit-scrollbar { width: 8px; height: 8px; }
+  .console::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--openidea-fg-muted) 32%, transparent);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .console::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--openidea-fg-muted) 56%, transparent);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  .console::-webkit-scrollbar-track, .console::-webkit-scrollbar-corner { background: transparent; }
+  .empty {
+    padding: 12px;
+    color: var(--openidea-fg-muted);
+    font-family: var(--openidea-font-ui, system-ui, sans-serif);
+    font-size: 12px;
+    white-space: normal;
+  }
+  .line {
+    min-height: 1.5em;
+    padding: 0 12px;
+  }
+  .line.system {
+    color: var(--openidea-fg-muted);
+    font-style: italic;
+  }
+  .line.cmd {
+    color: var(--openidea-fg-muted);
+    margin-bottom: 2px;
+  }
+  .line.stderr {
+    color: color-mix(in srgb, var(--openidea-danger) 88%, var(--openidea-fg));
+  }
+  .line.sys-err {
+    color: var(--openidea-danger);
+    margin-top: 4px;
+  }
+  .loc {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--openidea-link, var(--openidea-accent));
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--openidea-link, var(--openidea-accent)) 45%, transparent);
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+  .loc:hover {
+    text-decoration-color: currentColor;
+  }
+  mark.find-hit {
+    padding: 0;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--openidea-accent) 28%, transparent);
+    color: inherit;
+  }
+  mark.find-hit.current {
+    background: color-mix(in srgb, var(--openidea-accent) 52%, transparent);
+    outline: 1px solid var(--openidea-accent);
+  }
+
+  /* Interactive console stdin */
+  .stdin {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-top: 1px solid var(--openidea-border);
+    background: var(--openidea-bg);
+  }
+  .stdin[hidden] { display: none; }
+  .stdin-prompt {
+    color: var(--openidea-fg-muted);
+    font-family: var(--openidea-font-mono, ui-monospace, Consolas, monospace);
+    font-size: 12px;
+    user-select: none;
+  }
+  .stdin input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+    font-family: var(--openidea-font-mono, ui-monospace, Consolas, monospace);
+    font-size: 12px;
+  }
+
+  @media (forced-colors: active) {
+    html, body, .toolbar, .find-bar, .test-bar, .export-bar, .stdin { background: Canvas; color: CanvasText; }
+    .icon-btn:hover:not(:disabled), .icon-btn[aria-pressed="true"] { background: Highlight; color: HighlightText; }
+    .loc { color: LinkText; }
+    mark.find-hit { background: Highlight; color: HighlightText; }
+  }
+</style>
+</head>
+<body>
+  <header class="toolbar" role="toolbar" aria-orientation="horizontal" aria-label="Slate Build actions">
+    <div class="group">
+      <button id="rerun" class="icon-btn rerun" type="button" title="Rerun" aria-label="Rerun" disabled>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 8a5 5 0 1 1-1.46-3.54"/>
+          <path d="M13 3.2v2.6h-2.6"/>
+        </svg>
+      </button>
+      <button id="stop" class="icon-btn stop" type="button" title="Stop" aria-label="Stop" disabled>
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <rect x="3.5" y="3.5" width="9" height="9" rx="1.5"/>
+        </svg>
+      </button>
+    </div>
+    <span class="sep" aria-hidden="true"></span>
+    <div class="group">
+      <button id="find" class="icon-btn" type="button" title="Find… (Ctrl+F)" aria-label="Find" aria-pressed="false">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="7.2" cy="7.2" r="4.2"/>
+          <path d="M10.4 10.4L13.5 13.5"/>
+        </svg>
+      </button>
+      <button id="follow" class="icon-btn" type="button" title="Scroll to End" aria-label="Scroll to End" aria-pressed="true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 2.5v8"/>
+          <path d="M4.8 7.6L8 10.8l3.2-3.2"/>
+          <path d="M3.5 13.2h9"/>
+        </svg>
+      </button>
+      <button id="wrap" class="icon-btn" type="button" title="Soft-Wrap" aria-label="Soft-Wrap" aria-pressed="true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2.5 4h11"/>
+          <path d="M2.5 8h8.2a2.1 2.1 0 0 1 0 4.2H8.5"/>
+          <path d="M10.2 10.6L8.3 12.2l1.9 1.6"/>
+          <path d="M2.5 12.2h3.2"/>
+        </svg>
+      </button>
+      <button id="copy" class="icon-btn" type="button" title="Copy All" aria-label="Copy All">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="5.5" y="5.5" width="7.5" height="8" rx="1.2"/>
+          <path d="M10.5 5.5V3.7A1.2 1.2 0 0 0 9.3 2.5H4.2A1.2 1.2 0 0 0 3 3.7v6.6a1.2 1.2 0 0 0 1.2 1.2h1.3"/>
+        </svg>
+      </button>
+      <button id="clear" class="icon-btn" type="button" title="Clear All" aria-label="Clear All">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 4.5h10"/>
+          <path d="M6 4.5V3.3a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v1.2"/>
+          <path d="M4.4 4.5l.6 8.3a1 1 0 0 0 1 .9h4a1 1 0 0 0 1-.9l.6-8.3"/>
+        </svg>
+      </button>
+    </div>
+    <div class="session-meta">
+      <span id="status-icon" class="status-icon" data-state="idle" aria-hidden="true"></span>
+      <span id="title" class="title">Slate Build</span>
+      <span id="status" class="status-text" data-state="idle" role="status">Idle</span>
+      <span id="elapsed" class="elapsed" aria-label="Elapsed time"></span>
+    </div>
+  </header>
+
+  <div id="find-bar" class="find-bar" hidden>
+    <input id="find-input" class="find-input" type="search" autocomplete="off" spellcheck="false" placeholder="Find in console…" aria-label="Find in console">
+    <span id="find-count" class="find-count"></span>
+    <button id="find-prev" class="icon-btn" type="button" title="Previous Match (Shift+Enter)" aria-label="Previous Match">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 9.8L8 6.3l3.5 3.5"/></svg>
+    </button>
+    <button id="find-next" class="icon-btn" type="button" title="Next Match (Enter)" aria-label="Next Match">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.2L8 9.7l3.5-3.5"/></svg>
+    </button>
+    <span class="find-spacer"></span>
+    <button id="find-close" class="icon-btn" type="button" title="Close (Esc)" aria-label="Close Find">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>
+    </button>
+  </div>
+
+  <div id="test-bar" class="test-bar" hidden>
+    <span id="test-summary"></span>
+    <span id="test-duration" class="duration"></span>
+  </div>
+
+  <div id="export-bar" class="export-bar" hidden>
+    <span id="export-msg" class="msg"></span>
+    <button id="export-save" class="text-btn primary" type="button">Save run.toml…</button>
+    <button id="export-copy" class="text-btn" type="button">Copy TOML</button>
+    <button id="export-dismiss" class="text-btn" type="button" aria-label="Dismiss export banner">Dismiss</button>
+  </div>
+
+  <main id="output" class="console wrap" role="log" aria-live="off" tabindex="0">
+    <div id="empty" class="empty">Select a project or target in the Slate sidebar to generate, build, run, or test.</div>
+  </main>
+
+  <form id="stdin-form" class="stdin" hidden>
+    <span class="stdin-prompt" aria-hidden="true">&gt;</span>
+    <input id="stdin-input" type="text" autocomplete="off" spellcheck="false" aria-label="Program input" placeholder="Type console input and press Enter…">
+  </form>
+
+<script>
+(() => {
+  const statusIconEl = document.getElementById("status-icon");
+  const statusEl = document.getElementById("status");
+  const titleEl = document.getElementById("title");
+  const elapsedEl = document.getElementById("elapsed");
+  const rerunBtn = document.getElementById("rerun");
+  const stopBtn = document.getElementById("stop");
+  const findBtn = document.getElementById("find");
+  const followBtn = document.getElementById("follow");
+  const wrapBtn = document.getElementById("wrap");
+  const copyBtn = document.getElementById("copy");
+  const clearBtn = document.getElementById("clear");
+  const findBar = document.getElementById("find-bar");
+  const findInput = document.getElementById("find-input");
+  const findCountEl = document.getElementById("find-count");
+  const findPrevBtn = document.getElementById("find-prev");
+  const findNextBtn = document.getElementById("find-next");
+  const findCloseBtn = document.getElementById("find-close");
+  const testBar = document.getElementById("test-bar");
+  const testSummaryEl = document.getElementById("test-summary");
+  const testDurationEl = document.getElementById("test-duration");
+  const exportBar = document.getElementById("export-bar");
+  const exportMsg = document.getElementById("export-msg");
+  const exportSaveBtn = document.getElementById("export-save");
+  const exportCopyBtn = document.getElementById("export-copy");
+  const exportDismissBtn = document.getElementById("export-dismiss");
+  const outputEl = document.getElementById("output");
+  const emptyEl = document.getElementById("empty");
+  const stdinForm = document.getElementById("stdin-form");
+  const stdinInput = document.getElementById("stdin-input");
+
+  const MAX_LINES = 10000;
+  const ANSI_NAMES = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+    "bright-black", "bright-red", "bright-green", "bright-yellow",
+    "bright-blue", "bright-magenta", "bright-cyan", "bright-white",
+  ];
+  const FILE_LOC_RE = /((?:[A-Za-z]:[\\/]|\/)?[\w.+@\-/\\]+\.(?:c|cc|cpp|cxx|h|hh|hpp|hxx|inl|tpp|rs|json|ninja)):(\d+)(?::(\d+))?/g;
+  const SEMANTIC_RE = /(==[^=\n]+==|\[\s*OK\s*\]|\[PASSED\]|\[\s*(?:FAIL|FAILED|ERROR)\s*\]|\[\s*(?:SKIP|SKIPPED|TODO)\s*\]|\[FILTERED\]|\[Slate\]|\bAll tests passed\b|\bfatal error:|\berror:|\bwarning:|\bnote:|\b[1-9]\d*\s+passed\b|\b[1-9]\d*\s+failed\b|\b[1-9]\d*\s+(?:skipped|todo)\b|\(\d+(?:\.\d+)?\s*(?:ms|us|µs|s|sec)\))/g;
+  const LINE_PREFIX_RE = /^(\s*)(\[\d+\/\d+\]|RUN(?=\s)|PASS(?=\s)|FAIL(?=\s))/;
+
+  const STATUS_ICONS = {
+    idle: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="3"/></svg>',
+    running: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 2.5a5.5 5.5 0 1 1-4.8 2.8"/></svg>',
+    ok: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.4l3 3 6-6.4"/></svg>',
+    fail: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="5.5"/><path d="M5.8 5.8l4.4 4.4M10.2 5.8l-4.4 4.4"/></svg>',
+  };
+
+  const post = (payload) => openidea.postMessage(JSON.stringify(payload));
+  const quoteArg = (a) => /[\s"'`]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a;
+
+  let currentRun = null;
+  let exportedToml = "";
+  let lastStartedId = 0;
+  let activeRunId = 0;
+  let pollInFlight = false;
+  let pollTimer = null;
+  let startTime = 0;
+  let timerId = null;
+  let autoFollow = true;
+
+  // Find state
+  let findQuery = "";
+  let findMatches = [];
+  let findIdx = -1;
+
+  // Test summary state (mirrors OpenIDEA TestStatusBar)
+  let testStats = null;
+
+  // Terminal screen state
+  let lines = []; // [{ segs: [{ text, style }], kind?: string }]
+  let curLine = 0;
+  let curCol = 0;
+  let lastPtyRow = null;
+  let hasContent = false;
+  let pendingEsc = "";
+  let style = defaultStyle();
+  let dirtyFrom = Infinity;
+  let rafId = null;
+
+  function defaultStyle() {
+    return { fg: null, bg: null, bold: false, dim: false, italic: false, underline: false, inverse: false };
+  }
+
+  function cloneStyle(s) {
+    return { fg: s.fg, bg: s.bg, bold: s.bold, dim: s.dim, italic: s.italic, underline: s.underline, inverse: s.inverse };
+  }
+
+  function sameStyle(a, b) {
+    return a.fg === b.fg && a.bg === b.bg && a.bold === b.bold && a.dim === b.dim
+      && a.italic === b.italic && a.underline === b.underline && a.inverse === b.inverse;
+  }
+
+  function ansi256(n) {
+    if (n < 16) return `var(--ansi-${ANSI_NAMES[n]})`;
+    if (n < 232) {
+      const idx = n - 16;
+      const r = Math.floor(idx / 36);
+      const g = Math.floor((idx % 36) / 6);
+      const b = idx % 6;
+      const c = (v) => (v === 0 ? 0 : 55 + v * 40);
+      return `rgb(${c(r)}, ${c(g)}, ${c(b)})`;
+    }
+    const v = 8 + (n - 232) * 10;
+    return `rgb(${v}, ${v}, ${v})`;
+  }
+
+  function applySgr(params) {
+    const nums = params === "" ? [0] : params.split(";").map((x) => (x === "" ? 0 : parseInt(x, 10)));
+    for (let i = 0; i < nums.length; i++) {
+      const code = nums[i];
+      if (Number.isNaN(code)) continue;
+      if (code === 0) style = defaultStyle();
+      else if (code === 1) style.bold = true;
+      else if (code === 2) style.dim = true;
+      else if (code === 3) style.italic = true;
+      else if (code === 4) style.underline = true;
+      else if (code === 7) style.inverse = true;
+      else if (code === 22) { style.bold = false; style.dim = false; }
+      else if (code === 23) style.italic = false;
+      else if (code === 24) style.underline = false;
+      else if (code === 27) style.inverse = false;
+      else if (code >= 30 && code <= 37) style.fg = `var(--ansi-${ANSI_NAMES[code - 30]})`;
+      else if (code === 39) style.fg = null;
+      else if (code >= 40 && code <= 47) style.bg = `var(--ansi-${ANSI_NAMES[code - 40]})`;
+      else if (code === 49) style.bg = null;
+      else if (code >= 90 && code <= 97) style.fg = `var(--ansi-${ANSI_NAMES[code - 90 + 8]})`;
+      else if (code >= 100 && code <= 107) style.bg = `var(--ansi-${ANSI_NAMES[code - 100 + 8]})`;
+      else if ((code === 38 || code === 48) && nums[i + 1] === 5 && nums[i + 2] !== undefined) {
+        const color = ansi256(Math.max(0, Math.min(255, nums[i + 2])));
+        if (code === 38) style.fg = color; else style.bg = color;
+        i += 2;
+      } else if ((code === 38 || code === 48) && nums[i + 1] === 2 && nums[i + 4] !== undefined) {
+        const r = Math.max(0, Math.min(255, nums[i + 2]));
+        const g = Math.max(0, Math.min(255, nums[i + 3]));
+        const b = Math.max(0, Math.min(255, nums[i + 4]));
+        const color = `rgb(${r}, ${g}, ${b})`;
+        if (code === 38) style.fg = color; else style.bg = color;
+        i += 4;
+      }
+    }
+  }
+
+  function ensureLine(idx, kind) {
+    while (lines.length <= idx) lines.push({ segs: [] });
+    if (kind && !lines[idx].kind && lines[idx].segs.length === 0) lines[idx].kind = kind;
+  }
+
+  function lineLength(line) {
+    let len = 0;
+    for (const seg of line.segs) len += seg.text.length;
+    return len;
+  }
+
+  function lineText(line) {
+    return line.segs.map((s) => s.text).join("");
+  }
+
+  function markDirty(idx) {
+    if (idx < dirtyFrom) dirtyFrom = idx;
+    if (rafId === null) rafId = requestAnimationFrame(flushRender);
+  }
+
+  function truncateLine(line, col) {
+    let pos = 0;
+    const out = [];
+    for (const seg of line.segs) {
+      if (pos >= col) break;
+      const end = pos + seg.text.length;
+      if (end <= col) out.push(seg);
+      else out.push({ text: seg.text.slice(0, col - pos), style: seg.style });
+      pos = end;
+    }
+    line.segs = out;
+  }
+
+  function writeText(text, streamKind) {
+    if (!text) return;
+    hasContent = true;
+    ensureLine(curLine, streamKind);
+    const line = lines[curLine];
+    const len = lineLength(line);
+    const st = cloneStyle(style);
+    if (curCol >= len) {
+      if (curCol > len) {
+        const pad = " ".repeat(Math.min(curCol - len, 256));
+        const plain = defaultStyle();
+        const last = line.segs[line.segs.length - 1];
+        if (last && sameStyle(last.style, plain)) last.text += pad;
+        else line.segs.push({ text: pad, style: plain });
+      }
+      const last = line.segs[line.segs.length - 1];
+      if (last && sameStyle(last.style, st)) last.text += text;
+      else line.segs.push({ text, style: st });
+      curCol += text.length;
+    } else {
+      const chars = [];
+      for (const seg of line.segs) {
+        for (const ch of seg.text) chars.push({ ch, style: seg.style });
+      }
+      for (let i = 0; i < text.length; i++) {
+        chars[curCol + i] = { ch: text[i], style: st };
+      }
+      const merged = [];
+      for (const cell of chars) {
+        const last = merged[merged.length - 1];
+        if (last && sameStyle(last.style, cell.style)) last.text += cell.ch;
+        else merged.push({ text: cell.ch, style: cell.style });
+      }
+      line.segs = merged;
+      curCol += text.length;
+    }
+    markDirty(curLine);
+  }
+
+  function inspectTestLine(text) {
+    if (currentRun?.action !== "test") return;
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    let m;
+    if ((m = /^(\d+)\s+passed,\s+(\d+)\s+failed(?:,\s+(\d+)\s+skipped)?/.exec(trimmed))) {
+      testStats = {
+        passed: parseInt(m[1], 10),
+        failed: parseInt(m[2], 10),
+        skipped: m[3] ? parseInt(m[3], 10) : 0,
+        duration: (/Finished in\s+([\d.]+\s*sec)/.exec(trimmed) || [])[1] || testStats?.duration || "",
+      };
+      renderTestBar();
+      return;
+    }
+    if ((m = /^Total tests \[PASSED\]:\s*(\d+)/.exec(trimmed))) {
+      testStats = { passed: parseInt(m[1], 10), failed: testStats?.failed || 0, skipped: testStats?.skipped || 0, duration: testStats?.duration || "" };
+      renderTestBar();
+      return;
+    }
+    if ((m = /^Total tests \[FAILED\]:\s*(\d+)/.exec(trimmed))) {
+      testStats = { passed: testStats?.passed || 0, failed: parseInt(m[1], 10), skipped: testStats?.skipped || 0, duration: testStats?.duration || "" };
+      renderTestBar();
+      return;
+    }
+    if ((m = /^All tests passed in\s+([\d.]+\s*sec)/.exec(trimmed))) {
+      if (testStats) { testStats.duration = m[1]; renderTestBar(); }
+    }
+  }
+
+  function renderTestBar() {
+    if (!testStats) {
+      testBar.hidden = true;
+      return;
+    }
+    const total = testStats.passed + testStats.failed + testStats.skipped;
+    testSummaryEl.replaceChildren();
+    if (testStats.failed > 0) {
+      const f = document.createElement("span");
+      f.className = "failed";
+      f.textContent = `Tests failed: ${testStats.failed}`;
+      testSummaryEl.append(f);
+      if (testStats.passed > 0) {
+        const p = document.createElement("span");
+        p.className = "passed";
+        p.textContent = ` · Passed: ${testStats.passed}`;
+        testSummaryEl.append(p);
+      }
+    } else {
+      const p = document.createElement("span");
+      p.className = "passed";
+      p.textContent = total > 0 ? `Tests passed: ${testStats.passed} of ${total}` : `Tests passed: ${testStats.passed}`;
+      testSummaryEl.append(p);
+    }
+    if (testStats.skipped > 0) {
+      testSummaryEl.append(document.createTextNode(` · Skipped: ${testStats.skipped}`));
+    }
+    testDurationEl.textContent = testStats.duration || "";
+    testBar.hidden = false;
+  }
+
+  function newLine() {
+    if (lines[curLine]) inspectTestLine(lineText(lines[curLine]));
+    curLine++;
+    curCol = 0;
+    ensureLine(curLine);
+    if (lines.length > MAX_LINES) {
+      const drop = lines.length - MAX_LINES;
+      lines.splice(0, drop);
+      curLine = Math.max(0, curLine - drop);
+      dirtyFrom = 0;
+      outputEl.replaceChildren();
+    }
+    markDirty(curLine);
+  }
+
+  function feed(chunk, streamKind) {
+    const input = pendingEsc + chunk;
+    pendingEsc = "";
+    let i = 0;
+    let plainStart = 0;
+    const flushPlain = (end) => {
+      if (end > plainStart) writeText(input.slice(plainStart, end), streamKind);
+    };
+
+    while (i < input.length) {
+      const code = input.charCodeAt(i);
+      if (code === 0x1b) {
+        flushPlain(i);
+        if (i + 1 >= input.length) { pendingEsc = input.slice(i); return; }
+        const next = input[i + 1];
+        if (next === "[") {
+          let j = i + 2;
+          while (j < input.length && input.charCodeAt(j) >= 0x20 && input.charCodeAt(j) <= 0x3f) j++;
+          if (j >= input.length) { pendingEsc = input.slice(i); return; }
+          handleCsi(input.slice(i + 2, j), input[j]);
+          i = j + 1;
+          plainStart = i;
+          continue;
+        }
+        if (next === "]") {
+          let j = i + 2;
+          let found = -1;
+          let termLen = 1;
+          while (j < input.length) {
+            if (input.charCodeAt(j) === 0x07) { found = j; termLen = 1; break; }
+            if (input.charCodeAt(j) === 0x1b && j + 1 < input.length && input[j + 1] === "\\") {
+              found = j; termLen = 2; break;
+            }
+            j++;
+          }
+          if (found === -1) { pendingEsc = input.slice(i); return; }
+          i = found + termLen;
+          plainStart = i;
+          continue;
+        }
+        i += 2;
+        plainStart = i;
+        continue;
+      }
+      if (code === 0x0d) {
+        flushPlain(i);
+        curCol = 0;
+        i++;
+        plainStart = i;
+        continue;
+      }
+      if (code === 0x0a) {
+        flushPlain(i);
+        newLine();
+        if (lastPtyRow !== null) lastPtyRow++;
+        i++;
+        plainStart = i;
+        continue;
+      }
+      if (code === 0x09) {
+        flushPlain(i);
+        writeText(" ".repeat(4 - (curCol % 4)), streamKind);
+        i++;
+        plainStart = i;
+        continue;
+      }
+      if (code === 0x08) {
+        flushPlain(i);
+        curCol = Math.max(0, curCol - 1);
+        i++;
+        plainStart = i;
+        continue;
+      }
+      if (code < 0x20) {
+        flushPlain(i);
+        i++;
+        plainStart = i;
+        continue;
+      }
+      i++;
+    }
+    flushPlain(input.length);
+  }
+
+  function handleCsi(rawParams, final) {
+    if (rawParams.startsWith("?")) return;
+    if (final === "m") { applySgr(rawParams); return; }
+    if (final === "C") {
+      const n = Math.min(Math.max(1, parseInt(rawParams || "1", 10) || 1), 64);
+      writeText(" ".repeat(n));
+      return;
+    }
+    if (final === "G") {
+      curCol = Math.max(0, (parseInt(rawParams || "1", 10) || 1) - 1);
+      return;
+    }
+    if (final === "K") {
+      const mode = parseInt(rawParams || "0", 10) || 0;
+      ensureLine(curLine);
+      if (mode === 0) truncateLine(lines[curLine], curCol);
+      else if (mode === 2) { lines[curLine].segs = []; curCol = 0; }
+      markDirty(curLine);
+      return;
+    }
+    if (final === "H" || final === "f") {
+      const parts = rawParams.split(";");
+      const row = Math.max(1, parseInt(parts[0] || "1", 10) || 1);
+      const col = Math.max(1, parseInt(parts[1] || "1", 10) || 1);
+      if (!hasContent) { lastPtyRow = row; curCol = col - 1; return; }
+      if (lastPtyRow !== null && row > lastPtyRow) {
+        const delta = Math.min(row - lastPtyRow, 2);
+        for (let k = 0; k < delta; k++) newLine();
+      } else if (lastPtyRow !== null && row < lastPtyRow && lineLength(lines[curLine] || { segs: [] }) > 0) {
+        newLine();
+      }
+      lastPtyRow = row;
+      curCol = col - 1;
+    }
+  }
+
+  function semanticTokenStyle(token) {
+    if (token.startsWith("==")) return { bold: true };
+    if (/^\[\s*OK\s*\]$|^\[PASSED\]$|^PASS$|^All tests passed$/.test(token)) return { fg: "var(--ansi-green)", bold: true };
+    if (/^\[\s*(?:FAIL|FAILED|ERROR)\s*\]$|^FAIL$|^(?:fatal )?error:$/.test(token)) return { fg: "var(--ansi-red)", bold: true };
+    if (/^\[\s*(?:SKIP|SKIPPED|TODO)\s*\]$|^warning:$/.test(token)) return { fg: "var(--ansi-yellow)", bold: true };
+    if (/^\[FILTERED\]$|^\[Slate\]$/.test(token)) return { fg: "var(--ansi-cyan)", bold: true };
+    if (/^RUN$|^note:$|^\[\d+\/\d+\]$/.test(token)) return { fg: "var(--ansi-cyan)" };
+    if (/^[1-9]\d*\s+passed$/.test(token)) return { fg: "var(--ansi-green)" };
+    if (/^[1-9]\d*\s+failed$/.test(token)) return { fg: "var(--ansi-red)", bold: true };
+    if (/^[1-9]\d*\s+(?:skipped|todo)$/.test(token)) return { fg: "var(--ansi-yellow)" };
+    if (token.startsWith("(") && token.endsWith(")")) return { fg: "var(--openidea-fg-muted)" };
+    return null;
+  }
+
+  function appendHighlightedText(parent, text, styleObj) {
+    const appendLeaf = (chunk, isHit, isCurrent) => {
+      if (!chunk) return;
+      if (isHit) {
+        const mark = document.createElement("mark");
+        mark.className = isCurrent ? "find-hit current" : "find-hit";
+        mark.textContent = chunk;
+        if (styleObj?.fg) mark.style.color = styleObj.fg;
+        if (styleObj?.bold) mark.style.fontWeight = "600";
+        parent.append(mark);
+        findMatches.push(mark);
+        return;
+      }
+      if (!styleObj) {
+        parent.append(document.createTextNode(chunk));
+        return;
+      }
+      const span = document.createElement("span");
+      span.textContent = chunk;
+      if (styleObj.fg) span.style.color = styleObj.fg;
+      if (styleObj.bg) span.style.backgroundColor = styleObj.bg;
+      if (styleObj.bold) span.style.fontWeight = "600";
+      if (styleObj.dim) span.style.opacity = "0.72";
+      if (styleObj.italic) span.style.fontStyle = "italic";
+      if (styleObj.underline) span.style.textDecoration = "underline";
+      parent.append(span);
+    };
+
+    if (!findQuery) {
+      appendLeaf(text, false, false);
+      return;
+    }
+    const lower = text.toLowerCase();
+    const needle = findQuery.toLowerCase();
+    let pos = 0;
+    let idx;
+    while ((idx = lower.indexOf(needle, pos)) !== -1) {
+      if (idx > pos) appendLeaf(text.slice(pos, idx), false, false);
+      appendLeaf(text.slice(idx, idx + needle.length), true, false);
+      pos = idx + needle.length;
+    }
+    if (pos < text.length) appendLeaf(text.slice(pos), false, false);
+  }
+
+  function appendPlainSemantic(parent, text, isLineStart) {
+    let chunk = text;
+    if (isLineStart) {
+      const prefix = LINE_PREFIX_RE.exec(chunk);
+      if (prefix) {
+        if (prefix[1]) appendHighlightedText(parent, prefix[1], null);
+        const token = prefix[2];
+        appendHighlightedText(parent, token, semanticTokenStyle(token));
+        chunk = chunk.slice(prefix[0].length);
+      }
+    }
+    if (!chunk) return;
+    SEMANTIC_RE.lastIndex = 0;
+    let last = 0;
+    let match;
+    while ((match = SEMANTIC_RE.exec(chunk)) !== null) {
+      if (match.index > last) appendHighlightedText(parent, chunk.slice(last, match.index), null);
+      const token = match[0];
+      appendHighlightedText(parent, token, semanticTokenStyle(token));
+      last = match.index + token.length;
+    }
+    if (last < chunk.length) appendHighlightedText(parent, chunk.slice(last), null);
+  }
+
+  function renderStyledText(parent, text, st, isLineStart, allowSemantic) {
+    const fg = st.inverse ? (st.bg || "var(--openidea-bg)") : st.fg;
+    const bg = st.inverse ? (st.fg || "var(--openidea-fg)") : st.bg;
+    const isPlain = !fg && !bg && !st.bold && !st.dim && !st.italic && !st.underline;
+    const resolvedStyle = isPlain ? null : { fg, bg, bold: st.bold, dim: st.dim, italic: st.italic, underline: st.underline };
+    FILE_LOC_RE.lastIndex = 0;
+    let lastIndex = 0;
+    let match;
+    while ((match = FILE_LOC_RE.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        const before = text.slice(lastIndex, match.index);
+        if (isPlain && allowSemantic) appendPlainSemantic(parent, before, isLineStart && lastIndex === 0);
+        else appendHighlightedText(parent, before, resolvedStyle);
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "loc";
+      btn.textContent = match[0];
+      const filePath = match[1];
+      const lineNum = parseInt(match[2], 10) || 1;
+      const colNum = parseInt(match[3] || "1", 10) || 1;
+      btn.title = `Open ${filePath}:${lineNum}`;
+      btn.addEventListener("click", () => post({ action: "open", path: filePath, line: lineNum, column: colNum }));
+      parent.append(btn);
+      lastIndex = match.index + match[0].length;
+    }
+    if (lastIndex < text.length) {
+      const rest = text.slice(lastIndex);
+      if (isPlain && allowSemantic) appendPlainSemantic(parent, rest, isLineStart && lastIndex === 0);
+      else appendHighlightedText(parent, rest, resolvedStyle);
+    }
+  }
+
+  function renderLineElement(line) {
+    const div = document.createElement("div");
+    div.className = line.kind ? `line ${line.kind}` : "line";
+    const allowSemantic = !line.kind || line.kind === "stderr";
+    for (let idx = 0; idx < line.segs.length; idx++) {
+      renderStyledText(div, line.segs[idx].text, line.segs[idx].style, idx === 0 && allowSemantic, allowSemantic);
+    }
+    return div;
+  }
+
+  function updateFindCounter() {
+    if (!findQuery) {
+      findCountEl.textContent = "";
+      findCountEl.classList.remove("none");
+      return;
+    }
+    if (findMatches.length === 0) {
+      findCountEl.textContent = "No results";
+      findCountEl.classList.add("none");
+      findIdx = -1;
+      return;
+    }
+    findCountEl.classList.remove("none");
+    if (findIdx < 0 || findIdx >= findMatches.length) findIdx = 0;
+    findMatches.forEach((m, i) => m.classList.toggle("current", i === findIdx));
+    findCountEl.textContent = `${findIdx + 1}/${findMatches.length}`;
+  }
+
+  function flushRender() {
+    rafId = null;
+    if (dirtyFrom === Infinity) return;
+    if (emptyEl.parentNode === outputEl) emptyEl.remove();
+    const fullRepaint = !!findQuery || dirtyFrom === 0;
+    const start = fullRepaint ? 0 : Math.max(0, dirtyFrom);
+    dirtyFrom = Infinity;
+    if (fullRepaint) findMatches = [];
+    const existing = outputEl.children;
+    for (let i = start; i < lines.length; i++) {
+      const el = renderLineElement(lines[i]);
+      if (i < existing.length) outputEl.replaceChild(el, existing[i]);
+      else outputEl.appendChild(el);
+    }
+    while (outputEl.children.length > lines.length) outputEl.lastElementChild.remove();
+    if (findQuery) updateFindCounter();
+    if (autoFollow) outputEl.scrollTop = outputEl.scrollHeight;
+  }
+
+  function resetBuffer() {
+    lines = [];
+    curLine = 0;
+    curCol = 0;
+    lastPtyRow = null;
+    hasContent = false;
+    pendingEsc = "";
+    style = defaultStyle();
+    dirtyFrom = Infinity;
+    findMatches = [];
+    findIdx = -1;
+    testStats = null;
+    renderTestBar();
+    outputEl.replaceChildren();
+  }
+
+  function appendSystemLine(text, kind) {
+    if (lines.length > 0 && lineLength(lines[lines.length - 1]) > 0) newLine();
+    ensureLine(curLine);
+    lines[curLine].kind = kind;
+    lines[curLine].segs = [{ text, style: defaultStyle() }];
+    markDirty(curLine);
+    newLine();
+  }
+
+  function setStatus(state, text) {
+    statusIconEl.dataset.state = state;
+    statusIconEl.innerHTML = STATUS_ICONS[state] || STATUS_ICONS.idle;
+    statusEl.dataset.state = state;
+    statusEl.textContent = text;
+  }
+
+  function setFollow(next) {
+    autoFollow = next;
+    followBtn.setAttribute("aria-pressed", String(next));
+    if (next) outputEl.scrollTop = outputEl.scrollHeight;
+  }
+
+  function updateElapsed() {
+    if (!startTime) { elapsedEl.textContent = ""; return; }
+    const sec = (performance.now() - startTime) / 1000;
+    elapsedEl.textContent = sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
+  }
+
+  function stopTimer() {
+    if (timerId !== null) { clearInterval(timerId); timerId = null; }
+  }
+
+  function stopPoll() {
+    if (pollTimer !== null) { clearTimeout(pollTimer); pollTimer = null; }
+    pollInFlight = false;
+  }
+
+  function requestPoll() {
+    if (!activeRunId || pollInFlight) return;
+    pollInFlight = true;
+    post({ action: "poll", id: activeRunId });
+  }
+
+  function schedulePoll(hadData) {
+    if (!activeRunId) return;
+    if (pollTimer !== null) clearTimeout(pollTimer);
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      requestPoll();
+    }, hadData ? 16 : 45);
+  }
+
+  function setRunHeader(run) {
+    currentRun = run;
+    titleEl.textContent = run.label || "Slate Build";
+    const cmdLine = [run.program, ...run.args].map(quoteArg).join(" ");
+    titleEl.title = cmdLine;
+    rerunBtn.disabled = false;
+    return cmdLine;
+  }
+
+  function startRun(run) {
+    exportBar.hidden = true;
+    const cmdLine = setRunHeader(run);
+    stopPoll();
+    resetBuffer();
+    setFollow(true);
+    appendSystemLine(`$ ${cmdLine}`, "cmd");
+    hasContent = false;
+    lastPtyRow = null;
+
+    activeRunId = run.id;
+    setStatus("running", "Running");
+    stopBtn.disabled = false;
+    stdinForm.hidden = false;
+    startTime = performance.now();
+    updateElapsed();
+    stopTimer();
+    timerId = setInterval(updateElapsed, 200);
+    requestPoll();
+  }
+
+  function finishRun(state, label, footer) {
+    if (lines[curLine]) inspectTestLine(lineText(lines[curLine]));
+    if (footer) appendSystemLine(footer, "system");
+    activeRunId = 0;
+    stopPoll();
+    stopTimer();
+    updateElapsed();
+    stopBtn.disabled = true;
+    stdinForm.hidden = true;
+    setStatus(state, label);
+    flushRender();
+  }
+
+  function openFind() {
+    findBar.hidden = false;
+    findBtn.setAttribute("aria-pressed", "true");
+    findInput.focus();
+    findInput.select();
+  }
+
+  function closeFind() {
+    findBar.hidden = true;
+    findBtn.setAttribute("aria-pressed", "false");
+    if (findQuery) {
+      findQuery = "";
+      findIdx = -1;
+      dirtyFrom = 0;
+      flushRender();
+    }
+    outputEl.focus();
+  }
+
+  function stepFind(delta) {
+    if (!findMatches.length) return;
+    findIdx = (findIdx + delta + findMatches.length) % findMatches.length;
+    updateFindCounter();
+    findMatches[findIdx]?.scrollIntoView({ block: "center" });
+  }
+
+  outputEl.addEventListener("scroll", () => {
+    const gap = outputEl.scrollHeight - outputEl.scrollTop - outputEl.clientHeight;
+    const atBottom = gap <= 24;
+    if (atBottom !== autoFollow) {
+      autoFollow = atBottom;
+      followBtn.setAttribute("aria-pressed", String(atBottom));
+    }
+  });
+
+  rerunBtn.addEventListener("click", () => {
+    if (currentRun) post({ action: "rerun" });
+  });
+
+  stopBtn.addEventListener("click", () => {
+    if (!activeRunId) return;
+    stopBtn.disabled = true;
+    stopPoll();
+    post({ action: "stop", id: activeRunId });
+  });
+
+  findBtn.addEventListener("click", () => {
+    if (findBar.hidden) openFind();
+    else closeFind();
+  });
+
+  findInput.addEventListener("input", () => {
+    findQuery = findInput.value;
+    findIdx = 0;
+    dirtyFrom = 0;
+    flushRender();
+    if (findMatches.length > 0) findMatches[0].scrollIntoView({ block: "center" });
+  });
+
+  findInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+    else if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+  });
+
+  findPrevBtn.addEventListener("click", () => stepFind(-1));
+  findNextBtn.addEventListener("click", () => stepFind(1));
+  findCloseBtn.addEventListener("click", closeFind);
+
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      openFind();
+    }
+  });
+
+  followBtn.addEventListener("click", () => setFollow(!autoFollow));
+
+  wrapBtn.addEventListener("click", () => {
+    const next = !outputEl.classList.contains("wrap");
+    outputEl.classList.toggle("wrap", next);
+    wrapBtn.setAttribute("aria-pressed", String(next));
+  });
+
+  function fallbackCopy(text, done) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand("copy"); done(); } catch {}
+    area.remove();
+  }
+
+  function copyText(text, onDone) {
+    if (!text) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(onDone, () => fallbackCopy(text, onDone));
+    } else {
+      fallbackCopy(text, onDone);
+    }
+  }
+
+  copyBtn.addEventListener("click", () => {
+    const text = lines.map(lineText).join("\n").trimEnd();
+    copyText(text, () => {
+      const prev = copyBtn.title;
+      copyBtn.title = "Copied";
+      setTimeout(() => { copyBtn.title = prev; }, 1200);
+    });
+  });
+
+  exportCopyBtn.addEventListener("click", () => {
+    copyText(exportedToml, () => {
+      exportCopyBtn.textContent = "Copied";
+      setTimeout(() => { exportCopyBtn.textContent = "Copy TOML"; }, 1200);
+    });
+  });
+
+  exportSaveBtn.addEventListener("click", async () => {
+    if (!exportedToml) return;
+    if (typeof openidea.saveFile === "function") {
+      try {
+        const saved = await openidea.saveFile({
+          name: "run.toml",
+          data: exportedToml,
+          filters: [{ name: "TOML", extensions: ["toml"] }],
+        });
+        if (saved) exportMsg.textContent = `Saved to ${saved}`;
+      } catch (err) {
+        exportMsg.textContent = `Save failed: ${err?.message || err}`;
+      }
+    } else {
+      copyText(exportedToml, () => {
+        exportSaveBtn.textContent = "Copied";
+        setTimeout(() => { exportSaveBtn.textContent = "Save run.toml…"; }, 1200);
+      });
+    }
+  });
+
+  exportDismissBtn.addEventListener("click", () => { exportBar.hidden = true; });
+
+  clearBtn.addEventListener("click", () => {
+    resetBuffer();
+    if (!activeRunId) outputEl.appendChild(emptyEl);
+  });
+
+  stdinForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!activeRunId) return;
+    post({ action: "input", id: activeRunId, data: stdinInput.value + "\n" });
+    stdinInput.value = "";
+  });
+
+  openidea.onMessage((raw) => {
+    let m;
+    try { m = JSON.parse(raw); } catch { return; }
+    if (m.op === "start" && m.run) {
+      if (m.run.id === lastStartedId) return;
+      lastStartedId = m.run.id;
+      startRun(m.run);
+      return;
+    }
+    if (m.op === "state" && m.run && !currentRun) {
+      setRunHeader(m.run);
+      return;
+    }
+    if (m.op === "chunk") {
+      if (m.id !== activeRunId) return;
+      pollInFlight = false;
+      if (m.stale) {
+        finishRun("idle", "Idle");
+        return;
+      }
+      const out = typeof m.stdout === "string" ? m.stdout : "";
+      const err = typeof m.stderr === "string" ? m.stderr : "";
+      if (out.length > 0) feed(out, null);
+      if (err.length > 0) feed(err, "stderr");
+      if (m.status !== null && m.status !== undefined) {
+        pendingEsc = "";
+        if (m.status === 0) {
+          finishRun("ok", currentRun?.action === "test" ? "Passed" : "Succeeded", "Process finished with exit code 0");
+        } else {
+          finishRun("fail", `Failed · ${m.status}`, `Process finished with exit code ${m.status}`);
+        }
+      } else {
+        schedulePoll(out.length > 0 || err.length > 0);
+      }
+      return;
+    }
+    if (m.op === "stopped") {
+      if (m.id !== activeRunId) return;
+      if (typeof m.stdout === "string" && m.stdout.length > 0) feed(m.stdout, null);
+      if (typeof m.stderr === "string" && m.stderr.length > 0) feed(m.stderr, "stderr");
+      pendingEsc = "";
+      finishRun("idle", "Stopped", "Process stopped by user");
+      return;
+    }
+    if (m.op === "export_run_toml" && typeof m.toml === "string") {
+      exportedToml = m.toml;
+      stopPoll();
+      stopTimer();
+      activeRunId = 0;
+      stopBtn.disabled = true;
+      stdinForm.hidden = true;
+      setStatus("ok", "Exported");
+      titleEl.textContent = `lldb-dap Configs (${m.count || 0}) · .openidea/run.toml`;
+      titleEl.title = m.path || ".openidea/run.toml";
+      elapsedEl.textContent = "";
+      exportMsg.textContent = `Copied ${m.count || 0} lldb-dap config(s). Save as ${m.path || ".openidea/run.toml"}:`;
+      exportBar.hidden = false;
+      resetBuffer();
+      setFollow(false);
+      feed(m.toml, null);
+      flushRender();
+      outputEl.scrollTop = 0;
+      return;
+    }
+    if (m.op === "error") {
+      if (m.run && m.run.id !== lastStartedId) {
+        lastStartedId = m.run.id;
+        const cmdLine = setRunHeader(m.run);
+        resetBuffer();
+        appendSystemLine(`$ ${cmdLine}`, "cmd");
+      }
+      if (!activeRunId || !m.id || m.id === activeRunId) {
+        appendSystemLine(`Error: ${m.message || "Command failed"}`, "sys-err");
+        finishRun("fail", "Error");
+      }
+    }
+  });
+
+  setStatus("idle", "Idle");
+  post({ action: "ready" });
+})();
+</script>
+</body>
+</html>

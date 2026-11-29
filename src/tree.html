@@ -3,31 +3,108 @@
      https://creativecommons.org/licenses/by/4.0/
      SVG geometry unchanged; embedded locally with accessibility attributes. -->
 <style>
-  body { margin: 2px 4px; color: var(--openidea-fg); font-family: var(--openidea-font-ui, system-ui, sans-serif); font-size: var(--openidea-font-size, 13px); }
+  html, body { background: var(--openidea-bg); color: var(--openidea-fg); }
+  body {
+    margin: 4px 6px;
+    font-family: var(--openidea-font-ui, system-ui, sans-serif);
+    font-size: var(--openidea-font-size, 13px);
+    line-height: 1.4;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--openidea-fg-muted, currentColor) 32%, transparent);
+    border: 2px solid transparent;
+    border-radius: 5px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--openidea-fg-muted, currentColor) 55%, transparent);
+  }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  #loading { margin: 8px 6px; color: var(--openidea-fg-muted); }
   ul { margin: 0; padding: 0; list-style: none; }
   ul ul { padding-inline-start: 12px; }
-  .row { display: flex; align-items: center; min-width: 0; min-height: 24px; border-radius: 4px; }
+  .row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 24px;
+    border-radius: 5px;
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+  }
   .row:hover { background: var(--openidea-bg-hover); }
-  .row[data-current] { background: var(--openidea-bg-selected); color: var(--openidea-fg-strong, var(--openidea-fg)); }
-  button { min-height: 24px; border: 0; border-radius: 4px; padding: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-  button:hover { background: var(--openidea-bg-hover); }
-  button:focus-visible { outline: 2px solid var(--openidea-focus-ring, Highlight); outline-offset: -2px; }
+  .row[data-current] {
+    background: var(--openidea-bg-selected);
+    color: var(--openidea-fg-strong, var(--openidea-fg));
+  }
+  button {
+    min-height: 24px;
+    border: 0;
+    border-radius: 4px;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .toggle:hover, .action:hover {
+    background: color-mix(in srgb, var(--openidea-fg-strong, currentColor) 10%, transparent);
+  }
+  .row[data-current] .toggle:hover, .row[data-current] .action:hover {
+    background: color-mix(in srgb, var(--openidea-fg-strong, currentColor) 16%, transparent);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--openidea-focus-ring, var(--openidea-accent, Highlight));
+    outline-offset: -2px;
+  }
   .toggle, .spacer { flex: 0 0 24px; }
-  .toggle, .action { display: grid; place-items: center; }
-  .icon { display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; }
+  .toggle, .action { display: grid; place-items: center; color: var(--openidea-fg-muted); }
+  .toggle:hover, .action:hover, .action:focus-visible { color: var(--openidea-fg-strong, var(--openidea-fg)); }
+  .icon { display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; color: var(--openidea-fg-muted); }
   .icon svg { display: block; width: 16px; height: 16px; }
-  .label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: start; padding-inline-end: 4px; }
+  .icon[data-icon="check"], .icon[data-icon="play"] { color: var(--openidea-success); }
+  .icon[data-icon="error"] { color: var(--openidea-danger); }
+  .icon[data-icon="beaker"] { color: var(--openidea-info, var(--openidea-accent)); }
+  .icon[data-icon="file-code"] { color: var(--openidea-accent); }
+  .row[data-kind="status"] .name, .row[data-kind="status"] .detail { color: var(--openidea-danger); }
+  .row[data-current] .toggle,
+  .row[data-current] .action,
+  .row[data-current] .icon { color: color-mix(in srgb, var(--openidea-fg-strong, var(--openidea-fg)) 85%, transparent); }
+  .row[data-current] .icon[data-icon="check"],
+  .row[data-current] .icon[data-icon="play"] { color: var(--openidea-success); }
+  .row[data-current] .icon[data-icon="error"] { color: var(--openidea-danger); }
+  .row[data-current] .icon[data-icon="beaker"] { color: var(--openidea-info, var(--openidea-accent)); }
+  .row[data-current] .icon[data-icon="file-code"] { color: var(--openidea-accent); }
+  .label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    text-align: start;
+    padding-inline-end: 4px;
+  }
   .name, .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .name { min-width: 0; flex: 0 1 auto; }
   .label.with-detail .name { flex-shrink: 0; max-width: 60%; }
   .detail { min-width: 0; flex: 0 1 auto; color: var(--openidea-fg-muted); }
+  .row[data-current] .detail {
+    color: color-mix(in srgb, var(--openidea-fg-strong, var(--openidea-fg)) 78%, transparent);
+  }
   .actions { display: flex; flex-shrink: 0; opacity: 0; pointer-events: none; }
   .action { width: 24px; }
   .row:hover .actions, .row:focus-within .actions, .row[data-current] .actions { opacity: 1; pointer-events: auto; }
   @media (hover: none) { .actions { opacity: 1; pointer-events: auto; } }
   @media (forced-colors: active) {
+    html, body { background: Canvas; color: CanvasText; }
+    .row { color: CanvasText; }
     .row[data-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-    .row[data-current] .detail { color: inherit; }
+    .row[data-current] .detail,
+    .row[data-current] .toggle,
+    .row[data-current] .action,
+    .row[data-current] .icon { color: inherit; }
     .row[data-current] button:hover { background: Highlight; }
     button:focus-visible { outline-color: Highlight; }
     .row[data-current] button:focus-visible { outline-color: HighlightText; }
@@ -49,6 +126,7 @@
   };
   const icon = (name) => {
     const element = make("span", "icon");
+    element.dataset.icon = name;
     element.setAttribute("aria-hidden", "true");
     // Only bundled SVGs enter innerHTML. Project labels stay in textContent.
     element.innerHTML = icons[name] ?? icons.file;
@@ -66,6 +144,7 @@
       if (!group) continue;
       const entry = make("li", "");
       const row = make("div", "row");
+      row.dataset.kind = item.kind;
       if (item.key === selected) row.dataset.current = "";
       const control = (name, label, text, click) => {
         const button = make("button", name, text);

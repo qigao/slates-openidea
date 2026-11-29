@@ -298,6 +298,11 @@ pub fn render(workspace: &Workspace, root: &str) -> View {
             ),
         );
     }
+    view.toolbar.push(
+        Button::new("export-debug", "Export Debug Configs (.openidea/run.toml)")
+            .icon("debug")
+            .enabled(!workspace.projects.is_empty()),
+    );
     view
 }
 
