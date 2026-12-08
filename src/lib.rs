@@ -303,7 +303,9 @@ impl Workspace {
                     }
                     let mut state = SlateProject::default();
                     if let Some(preset) = choices.remove(&join(root, directory)) {
-                        state.status = state.load_presets(project, directory, Some(preset)).err();
+                        state.status = state
+                            .load_presets(project, root, directory, Some(preset))
+                            .err();
                     }
                     state
                 });
@@ -337,6 +339,14 @@ impl Workspace {
     }
 
     fn reload(&mut self, project: &Project, root: &str, path: &str) {
+        self.load_graph(project, root, path);
+        let cached = self.cached_projects(project);
+        if !cached.is_empty() {
+            store_launch_cache(root, cached);
+        }
+    }
+
+    fn load_graph(&mut self, project: &Project, root: &str, path: &str) {
         let Some(state) = self.projects.get_mut(path) else {
             return;
         };
@@ -345,7 +355,7 @@ impl Workspace {
         state.graph_with_tests = false;
         state.status = None;
         let choice = chosen_presets().remove(&absolute);
-        if let Err(error) = state.load_presets(project, path, choice) {
+        if let Err(error) = state.load_presets(project, root, path, choice) {
             state.status = Some(error);
             return;
         }
@@ -367,7 +377,6 @@ impl Workspace {
                 }
             }
         }
-        self.save_launch_cache(project, root);
     }
 
     fn cached_projects(&self, project: &Project) -> Vec<CachedProject> {
@@ -397,18 +406,6 @@ impl Workspace {
                 })
             })
             .collect()
-    }
-
-    fn save_launch_cache(&self, project: &Project, root: &str) {
-        let cached = self.cached_projects(project);
-        if cached.is_empty() {
-            return;
-        }
-        let mut all = saved_launch_cache();
-        all.insert(root.to_owned(), cached);
-        if let Ok(text) = serde_json::to_string(&all) {
-            let _ = host::storage::set(LAUNCH_CACHE_STORAGE, &text);
-        }
     }
 
     fn export_debug_configs(&mut self, project: &Project, root: &str) -> Result<String, Error> {
@@ -789,6 +786,18 @@ fn saved_launch_cache() -> BTreeMap<String, Vec<CachedProject>> {
         .unwrap_or_default()
 }
 
+fn store_launch_cache(root: &str, cached: Vec<CachedProject>) {
+    let mut all = saved_launch_cache();
+    if cached.is_empty() {
+        all.remove(root);
+    } else {
+        all.insert(root.to_owned(), cached);
+    }
+    if let Ok(text) = serde_json::to_string(&all) {
+        let _ = host::storage::set(LAUNCH_CACHE_STORAGE, &text);
+    }
+}
+
 fn slug_id(prefix: &str, path: &str, name: &str, used: &mut BTreeSet<String>) -> String {
     let mut raw = String::new();
     for part in [prefix, path, name] {
@@ -1045,19 +1054,35 @@ fn build_launch_configs(root: &str, projects: &[CachedProject]) -> Vec<PluginLau
     configs
 }
 
+fn read_project_presets(project: &Project, path: &str) -> Result<Presets, String> {
+    manifests::read(&join(path, "slate.json"), |file| {
+        project.read_file(file).map_err(|error| error.to_string())
+    })
+}
+
 impl SlateProject {
     fn load_presets(
         &mut self,
         project: &Project,
+        root: &str,
         path: &str,
         choice: Option<String>,
     ) -> Result<(), String> {
-        let manifest = join(path, "slate.json");
-        let presets = manifests::read(&manifest, |file| {
-            project.read_file(file).map_err(|error| error.to_string())
-        });
-        match presets {
+        match read_project_presets(project, path) {
             Ok(presets) => {
+                if let Some(name) = choice.as_ref()
+                    && presets.hidden.contains(name)
+                {
+                    let absolute = join(root, path);
+                    let mut choices = chosen_presets();
+                    if choices.get(&absolute) == Some(name) {
+                        choices.remove(&absolute);
+                        let _ = host::storage::set(
+                            PRESET_STORAGE,
+                            &serde_json::json!(choices).to_string(),
+                        );
+                    }
+                }
                 self.selected_preset = choice.filter(|name| presets.names.contains_key(name));
                 self.presets = presets;
                 Ok(())
@@ -1142,20 +1167,48 @@ impl Plugin for Slate {
 impl LaunchConfigurations for Slate {
     fn launch_configurations(&mut self, root: &str) -> Vec<PluginLaunchConfiguration> {
         let root = slash(root);
-        let mut cached = self
+        let project = host::project_of(&root);
+        let live_cache = self
             .workspaces
             .get(&root)
             .and_then(|workspace| {
-                host::project_of(&root).map(|project| workspace.cached_projects(&project))
+                project
+                    .as_ref()
+                    .map(|project| workspace.cached_projects(project))
             })
-            .filter(|items| !items.is_empty())
+            .filter(|items| !items.is_empty());
+        let from_workspace = live_cache.is_some();
+        let mut cached = live_cache
             .or_else(|| saved_launch_cache().remove(&root))
             .unwrap_or_default();
 
-        if cached.is_empty() {
-            if let Some(project) = host::project_of(&root) {
-                let state = self.workspaces.entry(root.clone()).or_default();
-                if state.ensure_scanned(&project, &root).is_ok() {
+        let mut stale = BTreeSet::new();
+        cached.retain(|entry| {
+            let Some(preset) = entry.preset.as_ref() else {
+                return true;
+            };
+            let selectable = project
+                .as_ref()
+                .and_then(|project| read_project_presets(project, &entry.path).ok())
+                .is_some_and(|presets| presets.names.contains_key(preset));
+            if !selectable {
+                stale.insert(entry.path.clone());
+            }
+            selectable
+        });
+
+        if let Some(project) = project.as_ref()
+            && (cached.is_empty() || !stale.is_empty())
+        {
+            // Keep a cold cache repair local so later requests can use the complete persisted cache.
+            let mut temporary = Workspace::default();
+            let state = if !from_workspace && !stale.is_empty() {
+                &mut temporary
+            } else {
+                self.workspaces.entry(root.clone()).or_default()
+            };
+            if state.ensure_scanned(project, &root).is_ok() {
+                if stale.is_empty() {
                     let first_paths: Vec<_> = state.projects.keys().take(4).cloned().collect();
                     for path in first_paths {
                         if state
@@ -1163,10 +1216,22 @@ impl LaunchConfigurations for Slate {
                             .get(&path)
                             .is_some_and(|p| p.graph.is_none() && p.status.is_none())
                         {
-                            state.reload(&project, &root, &path);
+                            state.reload(project, &root, &path);
                         }
                     }
-                    cached = state.cached_projects(&project);
+                    cached = state.cached_projects(project);
+                } else {
+                    for path in &stale {
+                        state.load_graph(project, &root, path);
+                    }
+                    cached.extend(
+                        state
+                            .cached_projects(project)
+                            .into_iter()
+                            .filter(|entry| stale.contains(&entry.path)),
+                    );
+                    cached.sort_by(|left, right| left.path.cmp(&right.path));
+                    store_launch_cache(&root, cached.clone());
                 }
             }
         }

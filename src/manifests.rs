@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -14,12 +15,20 @@ struct Fragment {
 struct Preset {
     config: Option<String>,
     inherits: Option<String>,
+    // Validate visibility when resolving a preset so other presets can still load.
+    #[serde(default = "default_hidden")]
+    hidden: Value,
+}
+
+fn default_hidden() -> Value {
+    Value::Bool(false)
 }
 
 #[derive(Debug, Default)]
 pub struct Presets {
     pub default: Option<String>,
     pub names: BTreeMap<String, String>,
+    pub hidden: BTreeSet<String>,
 }
 
 pub fn slash(path: &str) -> String {
@@ -84,16 +93,23 @@ pub fn read(
         &mut loaded,
     )?;
 
+    let mut hidden = BTreeSet::new();
     let names = all
         .presets
-        .keys()
-        .filter_map(|name| {
-            config_for(name, &all.presets).map(|config| (name.clone(), config.to_owned()))
+        .iter()
+        .filter_map(|(name, preset)| {
+            if preset.hidden.as_bool()? {
+                hidden.insert(name.clone());
+                return None;
+            }
+            let config = config_for(name, &all.presets)?;
+            Some((name.clone(), config.to_owned()))
         })
         .collect();
     Ok(Presets {
         default: all.default_preset,
         names,
+        hidden,
     })
 }
 
@@ -145,6 +161,7 @@ fn config_for<'a>(name: &'a str, presets: &'a BTreeMap<String, Preset>) -> Optio
             return None;
         }
         let preset = presets.get(name)?;
+        preset.hidden.as_bool()?;
         config = config.or(preset.config.as_deref());
         current = preset.inherits.as_deref();
     }
@@ -166,11 +183,12 @@ mod tests {
             (
                 "apps/slate.json",
                 r#"{"include":["../common.json"],"defaultPreset":"tests",
-                "presets":{"tests":{"inherits":"debug"},},}"#,
+                "presets":{"tests":{"inherits":"hidden-base"},},}"#,
             ),
             (
                 "common.json",
                 r#"{"presets":{"debug":{"config":"debug"},"base":{}, // abstract
+                "hidden-base":{"hidden":true,"config":"debug"},
                 "cycle":{"config":"broken","inherits":"cycle"}}}"#,
             ),
         ]);
@@ -182,6 +200,25 @@ mod tests {
                 ("debug".into(), "debug".into()),
                 ("tests".into(), "debug".into())
             ])
+        );
+    }
+
+    #[test]
+    fn skips_presets_with_invalid_hidden_values_and_their_descendants() {
+        let manifest = r#"{
+            "defaultPreset": "release",
+            "presets": {
+                "release": {"config": "release", "hidden": false},
+                "invalid": {"config": "debug", "hidden": "yes"},
+                "invalid-null": {"config": "debug", "hidden": null},
+                "descendant": {"inherits": "invalid", "config": "release"}
+            }
+        }"#;
+        let presets = read("slate.json", |_| Ok(manifest.to_owned())).unwrap();
+        assert_eq!(presets.default.as_deref(), Some("release"));
+        assert_eq!(
+            presets.names,
+            BTreeMap::from([("release".into(), "release".into())])
         );
     }
 

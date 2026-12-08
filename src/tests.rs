@@ -918,6 +918,96 @@ fn validates_saved_presets_against_each_projects_manifest() {
 }
 
 #[test]
+fn clears_saved_override_when_its_preset_becomes_hidden() {
+    let host = workspace();
+    host::storage::set(
+        PRESET_STORAGE,
+        r#"{"/project/app":"release","/project/other":"debug"}"#,
+    )
+    .unwrap();
+    let ctx = host.invocation();
+    let row = key("project", "app", "");
+    host.add_file(
+        "app/presets.json",
+        r#"{"presets":{"debug":{"config":"debug"},"release":{"config":"release","hidden":true}}}"#,
+    );
+    Slate::default()
+        .run_command("build", &ctx, Some(&row))
+        .unwrap();
+    assert_eq!(
+        chosen_presets(),
+        BTreeMap::from([("/project/other".into(), "debug".into())])
+    );
+
+    host.add_file(
+        "app/presets.json",
+        r#"{"presets":{"debug":{"config":"debug"},"release":{"config":"release"}}}"#,
+    );
+    Slate::default()
+        .run_command("build", &ctx, Some(&row))
+        .unwrap();
+    let launches = console_launches(&host);
+    assert_eq!(launches.len(), 2);
+    for launch in &launches {
+        assert_eq!(launch_args(launch), ["build", "--root", "/project/app"]);
+    }
+}
+
+#[test]
+fn rebuilds_cached_launches_for_a_hidden_preset() {
+    let host = workspace();
+    host::storage::set(
+        PRESET_STORAGE,
+        r#"{"/project/app":"release","/project/other":"debug"}"#,
+    )
+    .unwrap();
+    host.on_process(PROGRAM, |_, _| {
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: GRAPH.into(),
+            ..Default::default()
+        })
+    });
+    let ctx = host.invocation();
+    let mut slate = Slate::default();
+    for path in ["app", "other"] {
+        slate
+            .handle(VIEW, ViewEvent::Expand(key("project", path, "")), &ctx)
+            .unwrap();
+    }
+    host.add_file(
+        "app/presets.json",
+        r#"{"presets":{"debug":{"config":"debug"},"release":{"config":"release","hidden":true}}}"#,
+    );
+    host.on_process(PROGRAM, |args, _| {
+        assert_eq!(args[0], "graph");
+        assert!(args.windows(2).any(|pair| pair == ["--root", "/project/app"]));
+        assert!(!args.iter().any(|arg| arg == "--preset"));
+        Ok(ProcessOutput {
+            status: Some(0),
+            stdout: GRAPH.replace("hello", "fallback_hello"),
+            ..Default::default()
+        })
+    });
+
+    let mut reopened = Slate::default();
+    for instance in [&mut reopened, &mut slate] {
+        let before = host.process_runs().len();
+        let configurations = instance.launch_configurations("/project");
+        assert_eq!(host.process_runs().len(), before + 1);
+        assert!(configurations.iter().all(|entry| {
+            !entry.config.args.windows(2).any(|pair| pair == ["--preset", "release"])
+        }));
+        assert!(configurations.iter().any(|entry| entry.config.name == "Run app: fallback_hello"));
+        assert!(configurations.iter().any(|entry| entry.config.name == "Run other: hello"));
+
+        let configurations = instance.launch_configurations("/project");
+        assert_eq!(host.process_runs().len(), before + 1);
+        assert!(configurations.iter().any(|entry| entry.config.name == "Run other: hello"));
+    }
+}
+
+#[test]
 fn generates_per_target_launch_configurations_and_restores_from_cache() {
     let host = workspace();
     host.add_file("app/slate.run.json", r#"{"hello":["--port","8080"],"suite":["--color"]}"#);
